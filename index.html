@@ -7,8 +7,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Identity Services (OAuth 2.0 官方授權 SDK) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <!-- Facebook JavaScript SDK -->
-  <script async defer crossorigin="anonymous" src="https://connect.facebook.net/zh_TW/sdk.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
@@ -1347,8 +1345,10 @@
         <!-- 社群 OAuth 帳號連結與雲端設定 -->
         <div class="border-t border-amber-500/20 pt-2 space-y-1.5">
           <div class="flex items-center justify-between text-[10px] text-slate-400">
-            <span>社群帳號連動（自動建檔與同步雲端籌碼）</span>
-            <button onclick="UI.openOAuthModal()" class="text-amber-300 hover:underline font-bold">⚙️ 雲端/憑證設定</button>
+            <span>帳號登入與連動（自動建檔與同步雲端籌碼）</span>
+            <button id="btn-logout-account" onclick="AuthManager.logout()" class="hidden px-2 py-0.5 rounded bg-rose-900/80 hover:bg-rose-800 border border-rose-500/50 text-rose-200 font-bold transition">
+              🚪 登出帳號
+            </button>
           </div>
           <div id="lobby-oauth-grid" class="grid grid-cols-2 gap-1.5">
             <button onclick="AuthManager.loginWith('google')" class="oauth-btn bg-white text-slate-900 shadow">
@@ -1360,17 +1360,14 @@
               </svg>
               <span>Google 登入</span>
             </button>
-            <button onclick="AuthManager.loginWith('facebook')" class="oauth-btn bg-[#1877F2] text-white shadow">
-              <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24">
-                <path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c5.05-.5 9-4.76 9-9.95z"/>
-              </svg>
-              <span>Facebook</span>
-            </button>
             <button onclick="AuthManager.loginWith('line')" class="oauth-btn bg-[#06C755] text-white shadow">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24">
                 <path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/>
               </svg>
               <span>LINE 登入</span>
+            </button>
+            <button onclick="UI.openLocalAuthModal()" class="oauth-btn bg-amber-900/90 hover:bg-amber-800 border border-amber-400/60 text-amber-100">
+              <span>🔑 帳密登入</span>
             </button>
             <button onclick="AuthManager.loginAsGuest()" class="oauth-btn bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200">
               <span>⚔️ 訪客騎士</span>
@@ -1671,10 +1668,7 @@
       <div id="lb-top20-list" class="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
       </div>
 
-      <div class="flex items-center justify-between gap-2 border-t border-amber-500/20 pt-2 shrink-0">
-        <button onclick="UI.closeModal('modal-leaderboard'); UI.openOAuthModal();" class="text-[11px] text-sky-300 hover:text-sky-200 underline font-bold">
-          ⚙️ 設定 Google Apps Script 試算表網址
-        </button>
+      <div class="flex items-center justify-end gap-2 border-t border-amber-500/20 pt-2 shrink-0">
         <button onclick="UI.closeModal('modal-leaderboard')" class="lineage-btn-primary px-4 py-1.5 rounded-lg text-xs">
           關閉榜單
         </button>
@@ -1689,65 +1683,95 @@
         <h3 class="text-lg font-serif-tc font-black lineage-gold-text">🏰 牌桌戰況與選單</h3>
         <button onclick="UI.closeModal('modal-table-info')" class="text-slate-400 hover:text-white text-xl leading-none">✕</button>
       </div>
-
-      <div class="bg-slate-950/85 border border-amber-500/25 rounded-xl p-3 space-y-1.5 text-xs">
-        <div class="flex justify-between">
-          <span class="text-slate-400">牌桌房號：</span>
-          <span id="info-modal-room" class="font-mono font-bold text-amber-300">單人練習場</span>
+      <div class="space-y-2 text-xs text-slate-200">
+        <div class="flex justify-between bg-slate-950/80 px-3 py-2 rounded-lg border border-slate-800">
+          <span class="text-slate-400">房間類型</span>
+          <span id="info-modal-room" class="font-bold text-amber-300">單人練習場</span>
         </div>
-        <div class="flex justify-between">
-          <span class="text-slate-400">底台規則：</span>
-          <span id="info-modal-stakes" class="font-bold text-emerald-300">底 300 / 台 100（144張含花）</span>
+        <div class="flex justify-between bg-slate-950/80 px-3 py-2 rounded-lg border border-slate-800">
+          <span class="text-slate-400">底台設定</span>
+          <span id="info-modal-stakes" class="font-bold text-emerald-300">底 300 / 台 100</span>
         </div>
-        <div class="flex justify-between">
-          <span class="text-slate-400">本將局數進度：</span>
+        <div class="flex justify-between bg-slate-950/80 px-3 py-2 rounded-lg border border-slate-800">
+          <span class="text-slate-400">目前圈風</span>
           <span id="info-modal-round" class="font-bold text-amber-200">第 1 將 · 東風東</span>
         </div>
-        <div class="flex justify-between">
-          <span class="text-slate-400">當前莊家連莊：</span>
-          <span id="info-modal-dealer" class="font-bold text-amber-300">東家（無連莊）</span>
+        <div class="flex justify-between bg-slate-950/80 px-3 py-2 rounded-lg border border-slate-800">
+          <span class="text-slate-400">當局莊家</span>
+          <span id="info-modal-dealer" class="font-bold text-rose-300">--</span>
         </div>
       </div>
-
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="UI.closeModal('modal-table-info'); UI.openRulesModal();" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/35 text-xs font-bold text-amber-200">
+      <div class="flex gap-2 pt-1">
+        <button onclick="UI.closeModal('modal-table-info'); UI.openRulesModal();" class="lineage-btn-royal flex-1 py-2 rounded-xl text-xs font-bold">
           📜 台數法典
         </button>
-        <button onclick="UI.closeModal('modal-table-info'); UI.toggleFullscreen();" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/35 text-xs font-bold text-slate-200">
-          ⛶ 切換滿版全螢幕
+        <button onclick="GameController.confirmBackToLobby()" class="lineage-btn-crimson flex-1 py-2 rounded-xl text-xs font-bold">
+          返回大廳
         </button>
       </div>
-
-      <button onclick="UI.closeModal('modal-table-info'); GameController.confirmBackToLobby();" class="lineage-btn-crimson w-full py-2.5 rounded-xl text-xs font-bold">
-        🚪 結束並返回大廳
-      </button>
     </div>
   </div>
 
-  <!-- 胡牌 / 流局直列滿版結算彈窗 -->
-  <div id="modal-settlement" class="hidden fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-1.5 sm:p-2">
+  <!-- 結算畫面滿版彈窗 -->
+  <div id="modal-settlement" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2">
     <div class="lineage-panel settlement-fullpage-box rounded-2xl">
-      <div class="flex items-center justify-between gap-2 border-b border-amber-500/30 pb-1 shrink-0">
-        <div class="flex items-center gap-2 min-w-0">
-          <h3 id="settle-title" class="text-base sm:text-xl font-serif-tc font-black lineage-gold-text truncate">🎉 自摸胡牌！</h3>
-          <span id="settle-subtitle" class="text-[11px] sm:text-xs text-amber-200/90 font-bold truncate"></span>
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-1.5 shrink-0 gap-2">
+        <div class="min-w-0">
+          <h3 id="settle-title" class="text-base sm:text-xl font-serif-tc font-black lineage-gold-text truncate">🎉 胡牌結算</h3>
+          <div id="settle-subtitle" class="text-[11px] text-slate-300 truncate"></div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="text-[11px] text-slate-300">總計 <span id="settle-total-tai" class="text-base sm:text-lg font-black text-amber-400">0</span> 台</span>
-          <span id="settle-chips-delta" class="text-sm sm:text-base font-black text-emerald-400 font-mono">+0</span>
+        <div class="flex items-center gap-3 shrink-0 bg-slate-950/85 border border-amber-500/35 rounded-xl px-3 py-1">
+          <div class="text-center">
+            <div class="text-[9px] text-slate-400">總台數</div>
+            <div id="settle-total-tai" class="text-sm sm:text-base font-black text-amber-300 font-mono">0</div>
+          </div>
+          <div class="text-center border-l border-slate-700 pl-3">
+            <div class="text-[9px] text-slate-400">自家輸贏</div>
+            <div id="settle-chips-delta" class="text-sm sm:text-base font-black font-mono text-emerald-400">+0</div>
+          </div>
         </div>
       </div>
 
-      <div id="settle-fan-list" class="flex flex-wrap items-center gap-1 py-1 px-2 bg-slate-950/75 rounded-lg border border-amber-500/20 text-[10px] sm:text-xs shrink-0"></div>
+      <div id="settle-fan-list" class="flex flex-wrap gap-1 py-1 text-[10px] sm:text-xs shrink-0"></div>
 
       <div id="settle-all-players" class="settle-players-grid my-1"></div>
 
-      <div class="flex gap-2 shrink-0 pt-0.5">
-        <button onclick="GameController.backToLobby()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">
+      <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-500/20 shrink-0">
+        <button onclick="GameController.backToLobby()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">
           返回大廳
         </button>
-        <button id="btn-settle-next-round" onclick="GameController.nextRound()" class="lineage-btn-primary flex-1 py-1.5 rounded-xl text-xs sm:text-sm">
+        <button id="btn-settle-next-round" onclick="GameController.nextRound()" class="lineage-btn-primary flex-1 py-2 rounded-xl text-xs sm:text-sm font-black">
           繼續下一局 ▶
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自訂帳號密碼登入 / 註冊彈窗 -->
+  <div id="modal-local-auth" class="hidden fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="lineage-panel rounded-2xl max-w-sm w-full p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-2">
+        <h3 class="text-base font-serif-tc font-black lineage-gold-text">🔑 血盟帳號密碼登入 / 註冊</h3>
+        <button onclick="UI.closeModal('modal-local-auth')" class="text-slate-400 hover:text-white text-xl leading-none">✕</button>
+      </div>
+      <p class="text-[11px] text-slate-300">
+        帳號具有唯一性：首次註冊請設定「帳號、密碼與角色名稱」，之後使用同一組帳號密碼登入即可（密碼錯誤將無法登入，不會重複建號）。
+      </p>
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="block text-amber-300 font-bold mb-1">帳號（英數 3～16 碼，全服唯一）</label>
+          <input id="local-auth-user" type="text" maxlength="16" placeholder="例如：aden888" class="lineage-input w-full rounded-lg px-2.5 py-2 font-mono" />
+        </div>
+        <div>
+          <label class="block text-amber-300 font-bold mb-1">密碼（至少 4 碼）</label>
+          <input id="local-auth-pass" type="password" maxlength="20" placeholder="請輸入密碼" class="lineage-input w-full rounded-lg px-2.5 py-2 font-mono" />
+        </div>
+        <div>
+          <label class="block text-emerald-300 font-bold mb-1">角色名稱（新帳號註冊時設定，選填）</label>
+          <input id="local-auth-name" type="text" maxlength="10" placeholder="例如：亞丁劍聖" class="lineage-input w-full rounded-lg px-2.5 py-2" />
+        </div>
+        <button onclick="AuthManager.loginWithCredentials()" class="lineage-btn-primary w-full py-2.5 rounded-xl text-xs sm:text-sm font-black mt-1">
+          ⚔️ 登入 / 註冊唯一帳號
         </button>
       </div>
     </div>
@@ -2504,10 +2528,9 @@
     const AuthManager = {
       DEFAULT_OAUTH_IDS: {
         google: "127667529388-gk2b45dn9tpivnevuqs1l334bsura94b.apps.googleusercontent.com",
-        fb: "1405198558179528",
         line: "2013153623"
       },
-      DEFAULT_LINE_REDIRECT: "https://ai365.fans/artwork.html?id=7b10ca64-60f9-40b1-ac22-9fa16e109909",
+      DEFAULT_LINE_REDIRECT: "https://love25785.github.io/MIGI",
       profile: {
         playerId: "",
         provider: "guest",
@@ -2519,41 +2542,46 @@
       oauthConfig: {
         gasUrl: "",
         google: "127667529388-gk2b45dn9tpivnevuqs1l334bsura94b.apps.googleusercontent.com",
-        fb: "1405198558179528",
         line: "2013153623",
-        lineRedirectUri: "https://ai365.fans/artwork.html?id=7b10ca64-60f9-40b1-ac22-9fa16e109909"
+        lineRedirectUri: "https://love25785.github.io/MIGI"
+      },
+
+      getOrCreateGuestDeviceId() {
+        let devId = "";
+        try {
+          devId = localStorage.getItem("tw_mj_guest_device_id") || "";
+          if (!devId) {
+            devId = "DEV_" + Math.random().toString(36).substring(2, 10).toUpperCase() + Date.now().toString(36).slice(-4).toUpperCase();
+            localStorage.setItem("tw_mj_guest_device_id", devId);
+          }
+        } catch (e) {
+          devId = "DEV_LOCAL";
+        }
+        return devId;
       },
 
       getSafeHttpsRedirectUri() {
-        const currentHref = (window.location.href || "").split("#")[0];
-        if (currentHref.startsWith("https://") || currentHref.startsWith("http://")) {
-          return currentHref;
-        }
-        return this.DEFAULT_LINE_REDIRECT;
+        return this.DEFAULT_LINE_REDIRECT.replace(/\/+$/, "");
       },
 
       init() {
         const defaultExactUrl = this.getSafeHttpsRedirectUri();
+        const guestDevId = this.getOrCreateGuestDeviceId();
         try {
           const saved = localStorage.getItem("tw_mj_lineage_profile");
           if (saved) Object.assign(this.profile, JSON.parse(saved));
           if (!this.profile.playerId) {
-            this.profile.playerId = "ADEN_" + Math.random().toString(36).substring(2, 10).toUpperCase();
+            this.profile.playerId = guestDevId;
             this.save();
           }
           const cfg = localStorage.getItem("tw_mj_oauth_cfg");
           if (cfg) {
             const parsed = JSON.parse(cfg);
-            const savedRedir = (parsed.lineRedirectUri || "").trim();
-            const validRedir = (savedRedir.startsWith("https://") || savedRedir.startsWith("http://"))
-              ? savedRedir
-              : defaultExactUrl;
             this.oauthConfig = {
               gasUrl: LeaderboardManager.DEFAULT_GAS_URL || parsed.gasUrl || "",
               google: parsed.google || this.DEFAULT_OAUTH_IDS.google,
-              fb: parsed.fb || this.DEFAULT_OAUTH_IDS.fb,
               line: parsed.line || this.DEFAULT_OAUTH_IDS.line,
-              lineRedirectUri: validRedir
+              lineRedirectUri: defaultExactUrl
             };
             try {
               localStorage.setItem("tw_mj_oauth_cfg", JSON.stringify(this.oauthConfig));
@@ -2562,22 +2590,22 @@
             this.oauthConfig = {
               gasUrl: LeaderboardManager.DEFAULT_GAS_URL,
               google: this.DEFAULT_OAUTH_IDS.google,
-              fb: this.DEFAULT_OAUTH_IDS.fb,
               line: this.DEFAULT_OAUTH_IDS.line,
               lineRedirectUri: defaultExactUrl
             };
           }
-          document.getElementById("gas-webapp-url").value = this.oauthConfig.gasUrl;
-          document.getElementById("oauth-google-id").value = this.oauthConfig.google;
-          document.getElementById("oauth-fb-id").value = this.oauthConfig.fb;
-          document.getElementById("oauth-line-id").value = this.oauthConfig.line;
+          const gasInput = document.getElementById("gas-webapp-url");
+          if (gasInput) gasInput.value = this.oauthConfig.gasUrl;
+          const gInput = document.getElementById("oauth-google-id");
+          if (gInput) gInput.value = this.oauthConfig.google;
+          const lInput = document.getElementById("oauth-line-id");
+          if (lInput) lInput.value = this.oauthConfig.line;
           const lineRedirInput = document.getElementById("oauth-line-redirect");
           if (lineRedirInput) lineRedirInput.value = this.oauthConfig.lineRedirectUri;
           const originBox = document.getElementById("oauth-current-origin");
           if (originBox) originBox.textContent = this.oauthConfig.lineRedirectUri;
         } catch (e) {}
 
-        this.initFacebookSDK();
         this.handleLineOAuthCallback();
         this.syncUI();
         LeaderboardManager.init();
@@ -2592,23 +2620,6 @@
         document.execCommand("copy");
         document.body.removeChild(tmp);
         UI.toast("已複製 HTTPS 網址，請貼入 LINE Callback URL！");
-      },
-
-      initFacebookSDK() {
-        if (!this.oauthConfig.fb) return;
-        const doInit = () => {
-          if (window.FB && !window.__fbInited) {
-            window.FB.init({
-              appId: this.oauthConfig.fb,
-              cookie: true,
-              xfbml: false,
-              version: "v20.0"
-            });
-            window.__fbInited = true;
-          }
-        };
-        window.fbAsyncInit = doInit;
-        doInit();
       },
 
       handleLineOAuthCallback() {
@@ -2666,7 +2677,7 @@
       saveOAuthConfig() {
         const defaultExactUrl = this.getSafeHttpsRedirectUri();
         const lineRedirEl = document.getElementById("oauth-line-redirect");
-        const enteredRedir = lineRedirEl ? lineRedirEl.value.trim() : "";
+        const enteredRedir = lineRedirEl ? lineRedirEl.value.trim().replace(/\/+$/, "") : "";
         const validRedir = (enteredRedir.startsWith("https://") || enteredRedir.startsWith("http://"))
           ? enteredRedir
           : defaultExactUrl;
@@ -2674,7 +2685,6 @@
         this.oauthConfig = {
           gasUrl: document.getElementById("gas-webapp-url").value.trim(),
           google: document.getElementById("oauth-google-id").value.trim(),
-          fb: document.getElementById("oauth-fb-id").value.trim(),
           line: document.getElementById("oauth-line-id").value.trim(),
           lineRedirectUri: validRedir
         };
@@ -2685,11 +2695,135 @@
         try {
           localStorage.setItem("tw_mj_oauth_cfg", JSON.stringify(this.oauthConfig));
         } catch (e) {}
-        window.__fbInited = false;
-        this.initFacebookSDK();
         UI.closeModal("modal-oauth");
         LeaderboardManager.syncNow(true);
         UI.toast("雲端試算表網址與 OAuth 憑證設定已儲存");
+      },
+
+      async loginWithCredentials() {
+        const userEl = document.getElementById("local-auth-user");
+        const passEl = document.getElementById("local-auth-pass");
+        const nameEl = document.getElementById("local-auth-name");
+        const user = (userEl ? userEl.value : "").trim().toLowerCase();
+        const pass = (passEl ? passEl.value : "").trim();
+        const displayNameInput = (nameEl ? nameEl.value : "").trim();
+
+        if (!/^[a-z0-9_]{3,16}$/.test(user)) {
+          UI.toast("⚠️ 帳號請輸入 3～16 碼英文字母、數字或底線");
+          return;
+        }
+        if (pass.length < 4) {
+          UI.toast("⚠️ 密碼至少需要 4 碼");
+          return;
+        }
+
+        // 計算密碼雜湊（不存明碼）
+        const rawPassKey = `${user}::${pass}::ADEN_PASS_SALT_2026`;
+        let h = 0;
+        for (let i = 0; i < rawPassKey.length; i++) {
+          h = ((h << 5) - h) + rawPassKey.charCodeAt(i);
+          h |= 0;
+        }
+        const passHash = Math.abs(h).toString(36).toUpperCase();
+
+        // 固定以帳號本身作為唯一 playerId，確保同一組帳號不會重複建立
+        const credId = `ACC_${user.toUpperCase()}`;
+
+        UI.toast("⏳ 正在向雲端檢查帳號唯一性...");
+
+        // 1. 優先向 Google 試算表驗證全服帳號是否存在與密碼是否正確
+        const cloudAuth = await LeaderboardManager.verifyCredentialFromGAS(credId, passHash);
+        if (cloudAuth && cloudAuth.checked) {
+          if (cloudAuth.exists) {
+            if (!cloudAuth.passwordMatch) {
+              UI.toast("❌ 密碼錯誤！此帳號已被註冊，請輸入正確密碼");
+              return;
+            }
+            // 雲端帳密驗證通過：帶出原本角色名稱與籌碼
+            const finalName = displayNameInput || (cloudAuth.player && cloudAuth.player.name) || user;
+            this.profile.passHash = passHash;
+            UI.closeModal("modal-local-auth");
+            if (passEl) passEl.value = "";
+            if (nameEl) nameEl.value = "";
+            await this.applyLoginSuccess("local", "帳密血盟", credId, finalName);
+            return;
+          } else {
+            // 雲端確認無人註冊：建立全新全服唯一帳號並立即寫入試算表
+            const newName = displayNameInput || user;
+            this.profile.passHash = passHash;
+            UI.closeModal("modal-local-auth");
+            if (passEl) passEl.value = "";
+            if (nameEl) nameEl.value = "";
+            await this.applyLoginSuccess("local", "帳密血盟", credId, newName);
+            return;
+          }
+        }
+
+        // 2. 若雲端暫時無法連線，降級使用本機帳密註冊表防護
+        let credRegistry = {};
+        try {
+          credRegistry = JSON.parse(localStorage.getItem("tw_mj_cred_registry_v1") || "{}");
+        } catch (e) {}
+
+        if (credRegistry[user]) {
+          if (credRegistry[user].passHash !== passHash) {
+            UI.toast("❌ 密碼錯誤！此帳號已存在，請輸入正確密碼");
+            return;
+          }
+          const finalName = displayNameInput || credRegistry[user].name || user;
+          credRegistry[user].name = finalName;
+          try {
+            localStorage.setItem("tw_mj_cred_registry_v1", JSON.stringify(credRegistry));
+          } catch (e) {}
+          this.profile.passHash = passHash;
+          UI.closeModal("modal-local-auth");
+          if (passEl) passEl.value = "";
+          await this.applyLoginSuccess("local", "帳密血盟", credId, finalName);
+          return;
+        }
+
+        const newName = displayNameInput || user;
+        credRegistry[user] = {
+          playerId: credId,
+          passHash,
+          name: newName,
+          createdAt: new Date().toISOString()
+        };
+        try {
+          localStorage.setItem("tw_mj_cred_registry_v1", JSON.stringify(credRegistry));
+        } catch (e) {}
+
+        this.profile.passHash = passHash;
+        UI.closeModal("modal-local-auth");
+        if (passEl) passEl.value = "";
+        if (nameEl) nameEl.value = "";
+        await this.applyLoginSuccess("local", "帳密血盟", credId, newName);
+      },
+
+      logout() {
+        const guestDevId = this.getOrCreateGuestDeviceId();
+        let guestSaved = null;
+        try {
+          const multiMap = JSON.parse(localStorage.getItem("tw_mj_multi_accounts_v1") || "{}");
+          if (multiMap[guestDevId]) guestSaved = multiMap[guestDevId];
+        } catch (e) {}
+
+        this.profile.provider = "guest";
+        this.profile.providerLabel = "訪客騎士";
+        this.profile.playerId = guestDevId;
+        this.profile.name = (guestSaved && guestSaved.name) ? guestSaved.name : "亞丁王族";
+        this.profile.chips = (guestSaved && typeof guestSaved.chips === "number") ? guestSaved.chips : 10000;
+        if (guestSaved && typeof guestSaved.avatarIdx === "number") {
+          this.profile.avatarIdx = guestSaved.avatarIdx;
+        }
+        this.save();
+        this.syncUI();
+        try {
+          if (window.google && window.google.accounts && window.google.accounts.id) {
+            window.google.accounts.id.disableAutoSelect();
+          }
+        } catch (e) {}
+        UI.toast("已安全登出，已切換回本機訪客身分");
       },
 
       async applyLoginSuccess(provider, badge, verifiedId, socialDisplayName) {
@@ -2831,14 +2965,13 @@
         if (provider === "line") {
           const channelId = this.oauthConfig.line;
           if (!channelId) {
-            UI.toast("⚠️ 尚未設定 LINE Channel ID，已開啟設定視窗");
-            UI.openOAuthModal();
+            UI.toast("⚠️ 尚未設定 LINE Channel ID");
             return;
           }
           const state = "LINE_" + Math.random().toString(36).substring(2, 12);
           sessionStorage.setItem("tw_mj_line_state", state);
           localStorage.setItem("tw_mj_line_state", state);
-          let rawRedirect = (this.oauthConfig.lineRedirectUri || "").trim();
+          let rawRedirect = (this.oauthConfig.lineRedirectUri || "").trim().replace(/\/+$/, "");
           if (!rawRedirect.startsWith("https://") && !rawRedirect.startsWith("http://")) {
             rawRedirect = this.getSafeHttpsRedirectUri();
           }
@@ -2855,24 +2988,39 @@
       },
 
       loginAsGuest() {
+        const guestDevId = this.getOrCreateGuestDeviceId();
+        let guestSaved = null;
+        try {
+          const multiMap = JSON.parse(localStorage.getItem("tw_mj_multi_accounts_v1") || "{}");
+          if (multiMap[guestDevId]) guestSaved = multiMap[guestDevId];
+        } catch (e) {}
         const inputName = document.getElementById("input-player-name").value.trim();
         this.profile.provider = "guest";
         this.profile.providerLabel = "訪客騎士";
-        this.profile.name = inputName || "亞丁王族";
+        this.profile.playerId = guestDevId;
+        this.profile.name = (guestSaved && guestSaved.name) ? guestSaved.name : (inputName || "亞丁王族");
+        this.profile.chips = (guestSaved && typeof guestSaved.chips === "number") ? guestSaved.chips : 10000;
+        if (guestSaved && typeof guestSaved.avatarIdx === "number") {
+          this.profile.avatarIdx = guestSaved.avatarIdx;
+        }
         this.save();
         this.syncUI();
         LeaderboardManager.recordCurrentUser(true);
-        UI.toast(`以訪客騎士「${this.profile.name}」身分準備出征！`);
+        UI.toast(`以本機訪客「${this.profile.name}」身分準備出征！（💰 ${this.profile.chips.toLocaleString()}）`);
       },
 
       syncUI() {
         document.getElementById("auth-provider-badge").textContent = this.profile.providerLabel;
         document.getElementById("input-player-name").value = this.profile.name;
         document.getElementById("lobby-chips").textContent = this.profile.chips.toLocaleString();
+        const logoutBtn = document.getElementById("btn-logout-account");
+        if (logoutBtn) {
+          logoutBtn.classList.toggle("hidden", this.profile.provider === "guest");
+        }
         const statusEl = document.getElementById("lobby-account-status");
         if (statusEl) {
           if (this.profile.provider === "guest") {
-            statusEl.textContent = "角色狀態：訪客體驗中（登入 Google / FB / LINE 可永久保存雲端進度）";
+            statusEl.textContent = `本機裝置訪客（ID: ${this.profile.playerId.slice(-6)} · 已綁定此裝置保存進度）`;
             statusEl.className = "text-[10px] text-slate-400 mt-0.5 truncate";
           } else {
             statusEl.textContent = `☁️ 已連動 ${this.profile.providerLabel}（ID: ${this.profile.playerId.slice(-6)} · 雲端自動存檔中）`;
@@ -3003,6 +3151,7 @@
             providerLabel: profile.providerLabel || "訪客騎士",
             avatarIdx: profile.avatarIdx ?? 0,
             chips: chipsVal,
+            passHash: profile.passHash || "",
             sig: this.computeChecksum(profile.playerId, chipsVal),
             timestamp: new Date().toISOString()
           };
@@ -3013,6 +3162,27 @@
             body: JSON.stringify(payload)
           });
         } catch (err) {}
+      },
+
+      async verifyCredentialFromGAS(playerId, passHash) {
+        const gasUrl = this.getGasUrl();
+        if (!gasUrl || !playerId) return { checked: false };
+        try {
+          const sep = gasUrl.includes("?") ? "&" : "?";
+          const res = await fetch(`${gasUrl}${sep}action=authCredential&playerId=${encodeURIComponent(playerId)}&passHash=${encodeURIComponent(passHash)}&t=${Date.now()}`);
+          const data = await res.json();
+          if (data && data.ok && typeof data.exists === "boolean") {
+            return {
+              checked: true,
+              exists: data.exists,
+              passwordMatch: !!data.passwordMatch,
+              player: data.player || null
+            };
+          }
+          return { checked: false };
+        } catch (err) {
+          return { checked: false };
+        }
       },
 
       async fetchPlayerFromGAS(playerId) {
@@ -4867,6 +5037,10 @@
 
       openOAuthModal() {
         document.getElementById("modal-oauth").classList.remove("hidden");
+      },
+
+      openLocalAuthModal() {
+        document.getElementById("modal-local-auth").classList.remove("hidden");
       },
 
       closeModal(id) {
