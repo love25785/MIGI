@@ -2624,33 +2624,80 @@
 
       handleLineOAuthCallback() {
         try {
-          const params = new URLSearchParams(window.location.search);
-          const code = params.get("code");
-          const state = params.get("state");
+          const searchParams = new URLSearchParams(window.location.search);
+          const hashRaw = window.location.hash ? window.location.hash.replace(/^#/, "") : "";
+          const hashParams = new URLSearchParams(hashRaw);
+
+          const idToken = hashParams.get("id_token") || searchParams.get("id_token");
+          const code = searchParams.get("code") || hashParams.get("code");
+          const state = hashParams.get("state") || searchParams.get("state");
           const savedState = sessionStorage.getItem("tw_mj_line_state") || localStorage.getItem("tw_mj_line_state");
-          if (code && state && (!savedState || state === savedState)) {
+
+          if ((idToken || code) && state && (!savedState || state === savedState)) {
             sessionStorage.removeItem("tw_mj_line_state");
             localStorage.removeItem("tw_mj_line_state");
 
+            let verifiedLineId = "";
+            let lineDisplayName = "LINE 奇岩城主";
+
+            // 優先解析 LINE id_token (JWT) 取得永久唯一的 sub 與真實 LINE 暱稱
+            if (idToken) {
+              try {
+                const payloadPart = idToken.split(".")[1] || "";
+                const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+                const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+                const jsonStr = decodeURIComponent(escape(atob(padded)));
+                const payload = JSON.parse(jsonStr);
+                if (payload && payload.sub) {
+                  verifiedLineId = "LINE_" + String(payload.sub);
+                }
+                if (payload && payload.name) {
+                  lineDisplayName = String(payload.name).trim().slice(0, 10);
+                }
+              } catch (err) {}
+            }
+
+            // 備援：若後台未回傳 id_token，則退回既有裝置固定識別碼避免每次變新號
+            if (!verifiedLineId) {
+              try {
+                verifiedLineId = localStorage.getItem("tw_mj_line_fallback_uid") || "";
+                if (!verifiedLineId) {
+                  verifiedLineId = "LINE_" + this.getOrCreateGuestDeviceId().replace("DEV_", "");
+                  localStorage.setItem("tw_mj_line_fallback_uid", verifiedLineId);
+                }
+              } catch (err) {
+                verifiedLineId = "LINE_" + (code ? code.slice(0, 14) : "USER");
+              }
+            }
+
             try {
-              localStorage.setItem("tw_mj_line_oauth_result", JSON.stringify({ code, ts: Date.now() }));
+              localStorage.setItem("tw_mj_line_oauth_result", JSON.stringify({
+                lineId: verifiedLineId,
+                lineName: lineDisplayName,
+                ts: Date.now()
+              }));
             } catch (err) {}
 
             if (window.opener && !window.opener.closed) {
               try {
-                window.opener.postMessage({ type: "LINE_OAUTH_CALLBACK", code }, "*");
+                window.opener.postMessage({
+                  type: "LINE_OAUTH_CALLBACK",
+                  lineId: verifiedLineId,
+                  lineName: lineDisplayName
+                }, "*");
                 window.close();
                 return;
               } catch (err) {}
             }
 
-            params.delete("code");
-            params.delete("state");
-            params.delete("friendship_status_changed");
-            const cleanQuery = params.toString();
+            searchParams.delete("code");
+            searchParams.delete("state");
+            searchParams.delete("id_token");
+            searchParams.delete("friendship_status_changed");
+            const cleanQuery = searchParams.toString();
             const cleanUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : "");
             try { window.history.replaceState({}, document.title, cleanUrl); } catch (e) {}
-            this.applyLoginSuccess("line", "LINE 血盟", "LINE_" + code.slice(0, 14), "LINE 奇岩城主");
+            this.applyLoginSuccess("line", "LINE 血盟", verifiedLineId, lineDisplayName);
           }
         } catch (e) {}
       },
@@ -2969,6 +3016,7 @@
             return;
           }
           const state = "LINE_" + Math.random().toString(36).substring(2, 12);
+          const nonce = "N_" + Math.random().toString(36).substring(2, 12);
           sessionStorage.setItem("tw_mj_line_state", state);
           localStorage.setItem("tw_mj_line_state", state);
           let rawRedirect = (this.oauthConfig.lineRedirectUri || "").trim().replace(/\/+$/, "");
@@ -2976,7 +3024,7 @@
             rawRedirect = this.getSafeHttpsRedirectUri();
           }
           const redirectUri = encodeURIComponent(rawRedirect);
-          const authUrl = `https://access.line.me/oauth2/v2.1/authorize?response_type=code&client_id=${encodeURIComponent(channelId)}&redirect_uri=${redirectUri}&state=${state}&scope=profile%20openid`;
+          const authUrl = `https://access.line.me/oauth2/v2.1/authorize?response_type=id_token&client_id=${encodeURIComponent(channelId)}&redirect_uri=${redirectUri}&state=${state}&nonce=${nonce}&scope=profile%20openid`;
 
           const popup = window.open(authUrl, "LineOAuthPopup", "width=480,height=660,menubar=no,toolbar=no");
           if (!popup) {
@@ -3033,9 +3081,8 @@
     };
 
     window.addEventListener("message", (event) => {
-      if (event.data && event.data.type === "LINE_OAUTH_CALLBACK" && event.data.code) {
-        const code = String(event.data.code);
-        AuthManager.applyLoginSuccess("line", "LINE 血盟", "LINE_" + code.slice(0, 14), "LINE 奇岩城主");
+      if (event.data && event.data.type === "LINE_OAUTH_CALLBACK" && event.data.lineId) {
+        AuthManager.applyLoginSuccess("line", "LINE 血盟", String(event.data.lineId), String(event.data.lineName || "LINE 奇岩城主"));
       }
     });
 
@@ -3043,9 +3090,9 @@
       if (event.key === "tw_mj_line_oauth_result" && event.newValue) {
         try {
           const data = JSON.parse(event.newValue);
-          if (data && data.code) {
+          if (data && data.lineId) {
             localStorage.removeItem("tw_mj_line_oauth_result");
-            AuthManager.applyLoginSuccess("line", "LINE 血盟", "LINE_" + String(data.code).slice(0, 14), "LINE 奇岩城主");
+            AuthManager.applyLoginSuccess("line", "LINE 血盟", String(data.lineId), String(data.lineName || "LINE 奇岩城主"));
           }
         } catch (e) {}
       }
@@ -3059,39 +3106,20 @@
       STORAGE_KEY: "tw_mj_leaderboard_top20_v1",
       entries: [],
 
-      DEFAULT_HEROES: [
-        { playerId: "NPC_01", name: "反王肯恩", providerLabel: "亞丁城主", avatarIdx: 0, chips: 68500 },
-        { playerId: "NPC_02", name: "死亡騎士", providerLabel: "Google 血盟", avatarIdx: 1, chips: 54200 },
-        { playerId: "NPC_03", name: "特羅斯王族", providerLabel: "LINE 血盟", avatarIdx: 0, chips: 47800 },
-        { playerId: "NPC_04", name: "絲莉安精靈", providerLabel: "FB 血盟", avatarIdx: 2, chips: 41600 },
-        { playerId: "NPC_05", name: "甘特大法師", providerLabel: "Google 血盟", avatarIdx: 3, chips: 38900 },
-        { playerId: "NPC_06", name: "巴風特伯爵", providerLabel: "LINE 血盟", avatarIdx: 1, chips: 34500 },
-        { playerId: "NPC_07", name: "冰之女王", providerLabel: "Google 血盟", avatarIdx: 3, chips: 31200 },
-        { playerId: "NPC_08", name: "克特將軍", providerLabel: "FB 血盟", avatarIdx: 1, chips: 28400 },
-        { playerId: "NPC_09", name: "賽尼斯魔女", providerLabel: "LINE 血盟", avatarIdx: 3, chips: 25900 },
-        { playerId: "NPC_10", name: "風木神射手", providerLabel: "Google 血盟", avatarIdx: 2, chips: 23700 },
-        { playerId: "NPC_11", name: "奇岩大富豪", providerLabel: "LINE 血盟", avatarIdx: 0, chips: 21500 },
-        { playerId: "NPC_12", name: "古魯丁劍聖", providerLabel: "訪客騎士", avatarIdx: 1, chips: 19800 },
-        { playerId: "NPC_13", name: "海音海神將", providerLabel: "Google 血盟", avatarIdx: 2, chips: 18400 },
-        { playerId: "NPC_14", name: "歐瑞雪原獵手", providerLabel: "FB 血盟", avatarIdx: 2, chips: 17100 },
-        { playerId: "NPC_15", name: "威頓炎魔使", providerLabel: "LINE 血盟", avatarIdx: 3, chips: 15900 },
-        { playerId: "NPC_16", name: "說話之島導師", providerLabel: "Google 血盟", avatarIdx: 3, chips: 14600 },
-        { playerId: "NPC_17", name: "銀騎士隊長", providerLabel: "訪客騎士", avatarIdx: 1, chips: 13400 },
-        { playerId: "NPC_18", name: "燃柳暗殺者", providerLabel: "LINE 血盟", avatarIdx: 2, chips: 12300 },
-        { playerId: "NPC_19", name: "象牙塔賢者", providerLabel: "Google 血盟", avatarIdx: 3, chips: 11200 },
-        { playerId: "NPC_20", name: "龍之谷龍騎士", providerLabel: "FB 血盟", avatarIdx: 1, chips: 10500 }
-      ],
-
       init() {
         try {
           const raw = localStorage.getItem(this.STORAGE_KEY);
           if (raw) {
-            this.entries = JSON.parse(raw);
+            const parsed = JSON.parse(raw);
+            // 自動過濾掉舊版本快取的預設電腦 NPC 資料
+            this.entries = Array.isArray(parsed)
+              ? parsed.filter(item => item && item.playerId && !String(item.playerId).startsWith("NPC_"))
+              : [];
           } else {
-            this.entries = [...this.DEFAULT_HEROES];
+            this.entries = [];
           }
         } catch (e) {
-          this.entries = [...this.DEFAULT_HEROES];
+          this.entries = [];
         }
         this.upsertLocalEntry(AuthManager.profile);
         this.fetchFromGAS();
@@ -3234,23 +3262,19 @@
           const res = await fetch(`${gasUrl}${sep}action=getTop20&t=${Date.now()}`);
           const data = await res.json();
           if (data && Array.isArray(data.top20)) {
-            data.top20.forEach(row => {
-              const idx = this.entries.findIndex(e => e.playerId === row.playerId);
-              const item = {
-                playerId: String(row.playerId),
-                name: String(row.name || "無名勇者"),
-                providerLabel: String(row.providerLabel || "血盟成員"),
-                avatarIdx: Number(row.avatarIdx) || 0,
-                chips: Number(row.chips) || 0
-              };
-              if (idx >= 0) this.entries[idx] = item;
-              else this.entries.push(item);
-            });
+            // 直接以 Google 試算表回傳的真實名單為準（不混入舊的預設 NPC 資料）
+            this.entries = data.top20.map(row => ({
+              playerId: String(row.playerId),
+              name: String(row.name || "無名勇者"),
+              providerLabel: String(row.providerLabel || "血盟成員"),
+              avatarIdx: Number(row.avatarIdx) || 0,
+              chips: Number(row.chips) || 0
+            }));
             this.upsertLocalEntry(AuthManager.profile);
             if (statusEl) statusEl.textContent = "✅ 已與 Google 試算表雲端同步";
           }
         } catch (err) {
-          if (statusEl) statusEl.textContent = "⚠️ 雲端讀取受限，顯示本地最新榜單";
+          if (statusEl) statusEl.textContent = "⚠️ 雲端讀取受限，顯示目前同步資料";
         }
       },
 
@@ -3325,6 +3349,10 @@
 
         const listEl = document.getElementById("lb-top20-list");
         if (!listEl) return;
+        if (top20.length === 0) {
+          listEl.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">目前試算表尚無玩家排名資料</div>`;
+          return;
+        }
         listEl.innerHTML = top20.map((item, index) => {
           const rank = index + 1;
           const isMe = item.playerId === myId;
