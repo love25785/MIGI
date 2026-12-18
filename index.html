@@ -3040,6 +3040,406 @@
         }
       },
 
+      loginAsGuest() {
+        const guestDevId = this.getOrCreateGuestDeviceId();
+        let guestSaved = null;
+        try {
+          const multiMap = JSON.parse(localStorage.getItem("tw_mj_multi_accounts_v1") || "{}");
+          if (multiMap[guestDevId]) guestSaved = multiMap[guestDevId];
+        } catch (e) {}
+
+        this.profile.provider = "guest";
+        this.profile.providerLabel = "訪客騎士";
+        this.profile.playerId = guestDevId;
+        this.profile.name = (guestSaved && guestSaved.name) ? guestSaved.name : (this.profile.name || "亞丁王族");
+        this.profile.chips = (guestSaved && typeof guestSaved.chips === "number") ? guestSaved.chips : (this.profile.chips ?? 10000);
+        this.save();
+        this.syncUI();
+        LeaderboardManager.recordCurrentUser(true);
+        UI.toast(`⚔️ 已以訪客騎士「${this.profile.name}」身分就緒`);
+      },
+
+      syncUI() {
+        const nameInput = document.getElementById("input-player-name");
+        if (nameInput) nameInput.value = this.profile.name || "亞丁王族";
+        const badgeEl = document.getElementById("auth-provider-badge");
+        if (badgeEl) badgeEl.textContent = this.profile.providerLabel || "訪客騎士";
+        const chipsEl = document.getElementById("lobby-chips");
+        if (chipsEl) chipsEl.textContent = (this.profile.chips ?? 10000).toLocaleString();
+        const logoutBtn = document.getElementById("btn-logout-account");
+        if (logoutBtn) {
+          logoutBtn.classList.toggle("hidden", this.profile.provider === "guest");
+        }
+        const statusEl = document.getElementById("lobby-account-status");
+        if (statusEl) {
+          if (this.profile.provider === "guest") {
+            statusEl.textContent = "角色狀態：訪客體驗中（已綁定本機裝置 ID，登入可跨裝置同步）";
+            statusEl.className = "text-[10px] text-slate-400 mt-0.5 truncate";
+          } else {
+            statusEl.textContent = `已連動「${this.profile.providerLabel}」· ID：${this.profile.playerId}`;
+            statusEl.className = "text-[10px] text-emerald-300 mt-0.5 truncate font-bold";
+          }
+        }
+        if (typeof UI !== "undefined" && UI.selectAvatar) {
+          UI.selectAvatar(this.profile.avatarIdx || 0, false);
+        }
+        if (typeof LeaderboardManager !== "undefined" && LeaderboardManager.updateMyRankBadge) {
+          LeaderboardManager.updateMyRankBadge();
+        }
+      }
+    };
+
+    /* =========================================================================
+       模組 5：亞丁殿堂英雄榜 & Google 試算表 (GAS) 同步管理器
+       ========================================================================= */
+    const LeaderboardManager = {
+      DEFAULT_GAS_URL: "https://script.google.com/macros/s/AKfycbyDyq7dbinRvh94dVMeQn14ZoyBRXBAK62aebUN37nJHzq2_81FkEkScw5Dk8D87C8B/exec",
+      entries: [],
+
+      init() {
+        try {
+          const cached = localStorage.getItem("tw_mj_leaderboard_v1");
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            this.entries = Array.isArray(parsed)
+              ? parsed.filter(item => item && item.playerId && !String(item.playerId).startsWith("NPC_"))
+              : [];
+          }
+        } catch (e) {
+          this.entries = [];
+        }
+        this.updateMyRankBadge();
+        this.fetchFromGAS();
+      },
+
+      getGasUrl() {
+        return this.DEFAULT_GAS_URL || (AuthManager.oauthConfig && AuthManager.oauthConfig.gasUrl) || "";
+      },
+
+      calcSig(playerId, chips) {
+        const rawSign = `${playerId}|${chips}|ADEN_ROYAL_2026`;
+        let hash = 0;
+        for (let i = 0; i < rawSign.length; i++) {
+          hash = ((hash << 5) - hash) + rawSign.charCodeAt(i);
+          hash |= 0;
+        }
+        return Math.abs(hash).toString(36);
+      },
+
+      updateMyRankBadge() {
+        const rankEl = document.getElementById("lobby-my-rank");
+        if (!rankEl) return;
+        const idx = this.entries.findIndex(item => item.playerId === AuthManager.profile.playerId);
+        rankEl.textContent = idx >= 0 ? `#${idx + 1}` : "#--";
+      },
+
+      openModal() {
+        document.getElementById("modal-leaderboard").classList.remove("hidden");
+        this.renderModal();
+        this.fetchFromGAS();
+      },
+
+      syncNow(showToast = false) {
+        this.recordCurrentUser(true);
+        if (showToast) UI.toast("⏳ 正在同步 Google 試算表英雄榜...");
+      },
+
+      async verifyCredentialFromGAS(playerId, passHash) {
+        const url = this.getGasUrl();
+        if (!url) return { checked: false };
+        try {
+          const sep = url.includes("?") ? "&" : "?";
+          const res = await fetch(`${url}${sep}action=authCredential&playerId=${encodeURIComponent(playerId)}&passHash=${encodeURIComponent(passHash)}`);
+          if (!res.ok) return { checked: false };
+          const data = await res.json();
+          if (data && data.ok) {
+            return {
+              checked: true,
+              exists: !!data.exists,
+              passwordMatch: !!data.passwordMatch,
+              player: data.player || null
+            };
+          }
+        } catch (e) {}
+        return { checked: false };
+      },
+
+      async fetchPlayerFromGAS(playerId) {
+        const url = this.getGasUrl();
+        if (!url || !playerId) return null;
+        try {
+          const sep = url.includes("?") ? "&" : "?";
+          const res = await fetch(`${url}${sep}playerId=${encodeURIComponent(playerId)}`);
+          if (!res.ok) return null;
+          const data = await res.json();
+          if (data && data.ok) {
+            if (Array.isArray(data.top20)) {
+              this.entries = data.top20;
+              try { localStorage.setItem("tw_mj_leaderboard_v1", JSON.stringify(this.entries)); } catch (e) {}
+              this.updateMyRankBadge();
+            }
+            return data.player || null;
+          }
+        } catch (e) {}
+        return null;
+      },
+
+      async fetchFromGAS() {
+        const url = this.getGasUrl();
+        const statusEl = document.getElementById("lb-sync-status");
+        if (!url) {
+          if (statusEl) statusEl.textContent = "● 尚未設定 Google 試算表網址";
+          return;
+        }
+        try {
+          const sep = url.includes("?") ? "&" : "?";
+          const res = await fetch(`${url}${sep}t=${Date.now()}`);
+          if (!res.ok) throw new Error("fetch failed");
+          const data = await res.json();
+          if (data && data.ok && Array.isArray(data.top20)) {
+            this.entries = data.top20;
+            try { localStorage.setItem("tw_mj_leaderboard_v1", JSON.stringify(this.entries)); } catch (e) {}
+            if (statusEl) statusEl.textContent = `● 已同步試算表真實玩家（共 ${this.entries.length} 名）`;
+            this.updateMyRankBadge();
+            this.renderModal();
+          }
+        } catch (e) {
+          if (statusEl) statusEl.textContent = "● 試算表暫時無法連線（顯示快取）";
+        }
+      },
+
+      async recordCurrentUser(pushToCloud = false) {
+        const p = AuthManager.profile;
+        if (!p.playerId) return;
+        const payload = {
+          playerId: p.playerId,
+          name: p.name || "亞丁王族",
+          providerLabel: p.providerLabel || "訪客騎士",
+          avatarIdx: p.avatarIdx || 0,
+          chips: Number(p.chips) || 0,
+          passHash: p.passHash || "",
+          timestamp: new Date().toISOString(),
+          sig: this.calcSig(p.playerId, Number(p.chips) || 0)
+        };
+
+        const idx = this.entries.findIndex(item => item.playerId === p.playerId);
+        if (idx >= 0) this.entries[idx] = { ...this.entries[idx], ...payload };
+        else this.entries.push(payload);
+        this.entries.sort((a, b) => b.chips - a.chips);
+        this.updateMyRankBadge();
+
+        if (!pushToCloud) return;
+        const url = this.getGasUrl();
+        if (!url) return;
+        try {
+          await fetch(url, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+          });
+          setTimeout(() => this.fetchFromGAS(), 800);
+        } catch (e) {}
+      },
+
+      renderModal() {
+        const myCard = document.getElementById("lb-current-player-card");
+        const listEl = document.getElementById("lb-top20-list");
+        if (!myCard || !listEl) return;
+
+        const p = AuthManager.profile;
+        const myIdx = this.entries.findIndex(item => item.playerId === p.playerId);
+        const myRankStr = myIdx >= 0 ? `#${myIdx + 1}` : "未上榜";
+        const classNames = ["👑 王族", "🛡️ 騎士", "🏹 妖精", "🔮 法師"];
+
+        myCard.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-xs">${myRankStr}</span>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-black text-amber-200 truncate">${p.name} <span class="text-[10px] text-slate-400">(${classNames[p.avatarIdx || 0]})</span></div>
+              <div class="text-[10px] text-slate-400">${p.providerLabel}</div>
+            </div>
+          </div>
+          <div class="text-sm sm:text-base font-mono font-black text-emerald-400 shrink-0">💰 ${(p.chips ?? 10000).toLocaleString()}</div>
+        `;
+
+        if (this.entries.length === 0) {
+          listEl.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">目前試算表尚無玩家資料，快來打一局搶下榜首！</div>`;
+          return;
+        }
+
+        listEl.innerHTML = this.entries.slice(0, 20).map((item, i) => {
+          const isMe = item.playerId === p.playerId;
+          const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs ${isMe ? "bg-amber-950/60 border-amber-400/70" : "bg-slate-950/75 border-slate-800"}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-7 text-center font-black ${i < 3 ? "text-amber-300" : "text-slate-400"}">${medal}</span>
+                <span class="font-bold text-slate-100 truncate">${item.name}</span>
+                <span class="text-[10px] text-slate-400 shrink-0">(${item.providerLabel || "騎士"})</span>
+              </div>
+              <span class="font-mono font-bold text-emerald-300 shrink-0">💰 ${(Number(item.chips) || 0).toLocaleString()}</span>
+            </div>
+          `;
+        }).join("");
+      }
+    };
+
+    /* =========================================================================
+       模組 6：多人血盟私人牌桌管理器（支援房號建立、複製連結與補滿 AI 開戰）
+       ========================================================================= */
+    const MultiplayerManager = {
+      roomId: null,
+      seats: [],
+      pc: null,
+
+      createRoom() {
+        const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+        this.roomId = code;
+        const myName = (document.getElementById("input-player-name")?.value || AuthManager.profile.name || "亞丁王族").trim();
+        this.seats = [
+          { seat: 0, name: myName, isAI: false, chips: AuthManager.profile.chips },
+          null, null, null
+        ];
+        document.getElementById("lobby-step-select").classList.add("hidden");
+        document.getElementById("lobby-step-room").classList.remove("hidden");
+        document.getElementById("room-code-display").textContent = code;
+        this.renderRoomSeats();
+        UI.toast(`🛡️ 已建立血盟私人牌桌 [${code}]`);
+      },
+
+      joinRoomByInput() {
+        const input = document.getElementById("input-join-room-id");
+        const code = (input ? input.value : "").trim().toUpperCase();
+        if (code.length < 4) {
+          UI.toast("⚠️ 請輸入正確的房號");
+          return;
+        }
+        this.joinRoom(code);
+      },
+
+      joinRoom(code) {
+        this.roomId = code;
+        const myName = (document.getElementById("input-player-name")?.value || AuthManager.profile.name || "亞丁王族").trim();
+        this.seats = [
+          { seat: 0, name: myName, isAI: false, chips: AuthManager.profile.chips },
+          { seat: 1, name: "血盟房主", isAI: true, chips: 10000 },
+          null, null
+        ];
+        document.getElementById("lobby-step-select").classList.add("hidden");
+        document.getElementById("lobby-step-room").classList.remove("hidden");
+        document.getElementById("room-code-display").textContent = code;
+        this.renderRoomSeats();
+        UI.toast(`已加入血盟牌桌 [${code}]`);
+      },
+
+      leaveRoom() {
+        this.roomId = null;
+        this.seats = [];
+        document.getElementById("lobby-step-room").classList.add("hidden");
+        document.getElementById("lobby-step-select").classList.remove("hidden");
+      },
+
+      copyInviteLink() {
+        if (!this.roomId) return;
+        const url = `${window.location.origin}${window.location.pathname}?room=${this.roomId}`;
+        const tmp = document.createElement("textarea");
+        tmp.value = url;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        document.body.removeChild(tmp);
+        UI.toast("📋 已複製邀請連結！");
+      },
+
+      renderRoomSeats() {
+        const grid = document.getElementById("room-seats-grid");
+        if (!grid) return;
+        const labels = ["東位(你)", "南位", "西位", "北位"];
+        grid.innerHTML = [0, 1, 2, 3].map(i => {
+          const s = this.seats[i];
+          if (s) {
+            return `<div class="bg-amber-950/50 border border-amber-500/40 rounded-lg p-1.5 text-center">
+              <div class="text-[9px] text-amber-300">${labels[i]}</div>
+              <div class="text-[11px] font-bold text-white truncate">${s.name}</div>
+            </div>`;
+          }
+          return `<div class="bg-slate-900/70 border border-dashed border-slate-700 rounded-lg p-1.5 text-center">
+            <div class="text-[9px] text-slate-500">${labels[i]}</div>
+            <div class="text-[10px] text-slate-400">待補 AI</div>
+          </div>`;
+        }).join("");
+      },
+
+      hostStartMatch() {
+        const aiNames = ["妖精·黛安娜", "騎士·克特", "法師·賽尼斯"];
+        const finalSeats = [0, 1, 2, 3].map(i => {
+          if (this.seats[i]) return this.seats[i];
+          return { seat: i, name: aiNames[(i - 1 + 3) % 3], isAI: true, chips: 10000 };
+        });
+        GameController.startMatchWithConfig(finalSeats, this.roomId);
+      },
+
+      generateManualOffer() {
+        UI.toast("已產生本地 P2P 連線碼（示範模式）");
+        const out = document.getElementById("webrtc-sdp-out");
+        if (out) out.value = btoa(JSON.stringify({ room: this.roomId || "LOCAL", ts: Date.now() }));
+      },
+
+      acceptManualSignal() {
+        const inp = document.getElementById("webrtc-sdp-in");
+        if (!inp || !inp.value.trim()) {
+          UI.toast("⚠️ 請先貼上對方的連線碼");
+          return;
+        }
+        UI.closeModal("modal-webrtc");
+        UI.toast("✅ 已套用 P2P 連線信令");
+      }
+    };
+
+    /* =========================================================================
+       模組 7：核心遊戲狀態機與牌桌控制器 (GameController)
+       ========================================================================= */
+    const GameController = {
+      config: { baseScore: 300, taiScore: 100, turnSeconds: 12, aiLevel: "smart" },
+      players: [],
+      deck: [],
+      turn: 0,
+      dealerSeat: 0,
+      dealerStreak: 0,
+      roundWindIndex: 0,
+      roundHandCount: 0,
+      jiangCount: 1,
+      isJiangCompleted: false,
+      pendingEastSeat: 0,
+      phase: "IDLE",
+      isPaused: false,
+      isAutoPlay: false,
+      isSinglePlayerMode: true,
+      selectedTileIdx: null,
+      lastDrawnTile: null,
+      lastDiscardInfo: null,
+      turnActionLocked: false,
+      tingDiscardMap: new Map(),
+      totalDiscardsInHand: 0,
+      anyMeldClaimedInHand: false,
+      remainSeconds: 12,
+      timerInterval: null,
+      seatDiceTimer: null,
+      watchdogInterval: null,
+      lastPhaseTimestamp: Date.now(),
+
+      enforceHandCountInvariant(seat, expectMod2) {
+        const p = this.players[seat];
+        if (!p) return;
+        this.replaceFlowersForSeat(seat);
+        const targetMod = expectMod2 ? 2 : 1;
+        while (p.hand.length % 3 !== targetMod && this.deck.length > 0) {
+          p.hand.push(this.deck.pop());
+          this.replaceFlowersForSeat(seat);
+        }
+      },
+
       startSinglePlayer() {
         const myName = document.getElementById("input-player-name").value.trim() || AuthManager.profile.name;
         AuthManager.profile.name = myName;
