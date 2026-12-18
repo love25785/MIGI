@@ -3026,12 +3026,9 @@
           const redirectUri = encodeURIComponent(rawRedirect);
           const authUrl = `https://access.line.me/oauth2/v2.1/authorize?response_type=id_token&client_id=${encodeURIComponent(channelId)}&redirect_uri=${redirectUri}&state=${state}&nonce=${nonce}&scope=profile%20openid`;
 
-          const popup = window.open(authUrl, "LineOAuthPopup", "width=480,height=660,menubar=no,toolbar=no");
-          if (!popup) {
-            UI.toast("⚠️ 彈出視窗被瀏覽器攔截，請允許彈窗後再試");
-          } else {
-            UI.toast("⏳ 請在彈出的 LINE 視窗完成登入授權...");
-          }
+          // 改用同視窗直接跳轉，避免全螢幕模式下彈出視窗被隱藏在背景導致看不到 LINE 登入頁
+          UI.toast("⏳ 正在前往 LINE 官方授權登入...");
+          window.location.href = authUrl;
         }
       },
 
